@@ -9,12 +9,15 @@
     const siteRow = document.getElementById('site-row');
     const siteBox = document.getElementById('site-enabled');
     const siteHost = document.getElementById('site-host');
+    const docsBox = document.getElementById('google-docs');
 
     let settings = Object.assign({}, core.DEFAULT_SETTINGS);
     let host = null;
 
     function render() {
         enabledBox.checked = settings.enabled !== false;
+        docsBox.checked = settings.googleDocs === true;
+        docsBox.disabled = !enabledBox.checked;
         if (host) {
             siteRow.hidden = false;
             siteHost.textContent = host;
@@ -35,6 +38,12 @@
     enabledBox.addEventListener('change', function () {
         settings.enabled = enabledBox.checked;
         storage.set({ enabled: settings.enabled });
+        render();
+    });
+
+    docsBox.addEventListener('change', function () {
+        settings.googleDocs = docsBox.checked;
+        storage.set({ googleDocs: settings.googleDocs });
         render();
     });
 

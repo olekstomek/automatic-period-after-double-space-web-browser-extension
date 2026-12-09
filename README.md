@@ -38,6 +38,25 @@ The period is added only after a word: after a letter, a digit or a closing brac
 
 **Turn it off:** click the extension icon to switch it off everywhere or only on the current site.
 
+### Google Docs (experimental)
+
+> ⚠️ **Experimental, off by default.** Turn it on in the popup: *Google Docs (experimental)*.
+
+Google Docs is not a normal text field: it draws the document on a canvas and receives
+keys in a hidden frame that it empties after every key, so the extension cannot read the
+text before the caret. In this mode the extension remembers the last few characters you
+typed and, on the second space after a word, sends Docs a Backspace and `. ` as simulated
+key presses.
+
+Limitations:
+
+- It relies on how Google Docs works today, not on a public API, and may stop working
+  after any Docs update. If it does, switch it off in the popup.
+- After a click, arrow keys, Enter or a shortcut the extension does not know what is
+  before the caret, so the first double space after that is left alone.
+- Backspace does not bring the two spaces back; use Ctrl+Z (it may take more than one undo step).
+- Only Google Docs documents (`docs.google.com/document/…`), not Sheets or Slides.
+
 ## Development
 
 Requires Node.js 22+.
@@ -60,5 +79,6 @@ Project layout:
 - `extension/` – what is shipped to the stores (manifest V3)
   - `src/core.js` – pure logic, no DOM: decides when two spaces become `. `
   - `src/contentscript.js` – listens to `input`/`beforeinput` and edits the field
-  - `popup.html`, `popup.js` – global and per-site switch (`chrome.storage.sync`)
+  - `src/gdocs.js` – experimental Google Docs mode (simulated key presses)
+  - `popup.html`, `popup.js` – global, per-site and Google Docs switches (`chrome.storage.sync`)
 - `test/unit`, `test/dom`, `test/e2e` – tests
