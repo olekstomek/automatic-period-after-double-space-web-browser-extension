@@ -1,0 +1,302 @@
+/*
+ * Content script: turns a double space typed after a word into ". ".
+ *
+ * Works in <input type="text|search">, <textarea> and contenteditable editors.
+ * Uses document.execCommand('insertText') where possible, so that:
+ *  - the browser's undo stack (Ctrl+Z) keeps working,
+ *  - frameworks such as React/Vue receive a regular "input" event.
+ * Backspace pressed right after an automatic ". " restores the two spaces.
+ */
+(function (root) {
+    'use strict';
+
+    const isNode = typeof module !== 'undefined' && module.exports;
+    const core = isNode ? require('./core.js') : root.DoubleSpacePeriod;
+
+    // Code editors and fields that opted out: never touch them.
+    const EXCLUDED_SELECTOR = [
+        '.CodeMirror',
+        '.cm-editor',
+        '.monaco-editor',
+        '.ace_editor',
+        '[data-double-space-period="off"]'
+    ].join(', ');
+
+    const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+
+    /**
+     * Attach the behaviour to a window.
+     *
+     * @param {Window} win
+     * @param {{settings?: object, storage?: object}} [options]
+     *        settings: initial settings (tests);
+     *        storage: chrome.storage-like API to load and watch settings.
+     * @returns {{updateSettings: function(object): void, uninstall: function(): void}}
+     */
+    function install(win, options) {
+        options = options || {};
+        const doc = win.document;
+        const hosts = getHosts(win);
+        let settings = Object.assign({}, core.DEFAULT_SETTINGS, options.settings);
+        let applying = false;   // true while we modify the text ourselves
+        let last = null;        // the last automatic replacement, for Backspace revert
+
+        function isActive() {
+            return !core.isDisabledFor(settings, hosts);
+        }
+
+        function onInput(event) {
+            if (applying) {
+                return;
+            }
+            last = null;
+            if (!isActive() || event.isComposing || event.inputType !== 'insertText' || event.data !== ' ') {
+                return;
+            }
+            const target = getTarget(event);
+            if (!target || isExcluded(target)) {
+                return;
+            }
+            if (core.isSupportedTextField(target)) {
+                handleTextField(target);
+            } else if (isContentEditable(target)) {
+                handleContentEditable(target);
+            }
+        }
+
+        function handleTextField(el) {
+            const caret = el.selectionStart;
+            if (caret === null || caret !== el.selectionEnd) {
+                return;
+            }
+            const replacement = core.findReplacement(el.value, caret);
+            if (!replacement) {
+                return;
+            }
+            replaceInTextField(el, replacement);
+            last = { target: el, node: null, end: el.selectionEnd };
+        }
+
+        function handleContentEditable(target) {
+            const selection = getSelectionFor(target);
+            if (!selection || !selection.isCollapsed || selection.rangeCount === 0) {
+                return;
+            }
+            const node = selection.anchorNode;
+            if (!node || node.nodeType !== 3 /* TEXT_NODE */) {
+                return;
+            }
+            const replacement = core.findReplacement(node.data, selection.anchorOffset);
+            if (!replacement) {
+                return;
+            }
+            replaceInContentEditable(target, selection, node, replacement);
+            const after = getSelectionFor(target);
+            last = { target: target, node: after.anchorNode, end: after.anchorOffset };
+        }
+
+        function onBeforeInput(event) {
+            if (applying || event.inputType !== 'deleteContentBackward' || !last) {
+                return;
+            }
+            const previous = last;
+            last = null;
+            const target = getTarget(event);
+            if (target !== previous.target || !isActive()) {
+                return;
+            }
+            const revert = { start: previous.end - 2, end: previous.end, text: '  ' };
+            if (previous.node === null) {
+                if (target.selectionStart === previous.end && target.selectionEnd === previous.end &&
+                    core.canRevert(target.value, previous.end)) {
+                    event.preventDefault();
+                    replaceInTextField(target, revert);
+                }
+                return;
+            }
+            const selection = getSelectionFor(target);
+            if (selection && selection.isCollapsed && selection.anchorNode === previous.node &&
+                selection.anchorOffset === previous.end && core.canRevert(previous.node.data, previous.end)) {
+                event.preventDefault();
+                replaceInContentEditable(target, selection, previous.node, revert);
+            }
+        }
+
+        function onKeyDown(event) {
+            // Any other key (arrows, letters, Enter...) means the user moved on.
+            if (event.key !== 'Backspace' && !MODIFIER_KEYS.has(event.key)) {
+                last = null;
+            }
+        }
+
+        function onPointerDown() {
+            last = null;
+        }
+
+        function replaceInTextField(el, replacement) {
+            applying = true;
+            try {
+                el.setSelectionRange(replacement.start, replacement.end);
+                const inserted = execInsertText(doc, replacement.text) &&
+                    el.value.slice(replacement.start, replacement.start + replacement.text.length) === replacement.text;
+                if (!inserted) {
+                    el.setRangeText(replacement.text, replacement.start, replacement.end, 'end');
+                    dispatchInput(win, el, replacement.text);
+                }
+            } finally {
+                applying = false;
+            }
+        }
+
+        function replaceInContentEditable(target, selection, node, replacement) {
+            applying = true;
+            try {
+                const range = doc.createRange();
+                range.setStart(node, replacement.start);
+                range.setEnd(node, replacement.end);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                if (!execInsertText(doc, replacement.text)) {
+                    node.replaceData(replacement.start, replacement.end - replacement.start, replacement.text);
+                    const caret = doc.createRange();
+                    caret.setStart(node, replacement.start + replacement.text.length);
+                    caret.collapse(true);
+                    selection.removeAllRanges();
+                    selection.addRange(caret);
+                    dispatchInput(win, target, replacement.text);
+                }
+            } finally {
+                applying = false;
+            }
+        }
+
+        function getSelectionFor(target) {
+            const rootNode = target.getRootNode ? target.getRootNode() : doc;
+            if (rootNode !== doc && typeof rootNode.getSelection === 'function') {
+                return rootNode.getSelection(); // Chromium: selection inside a shadow root
+            }
+            return win.getSelection();
+        }
+
+        function onStorageChanged(changes, area) {
+            if (area !== 'sync') {
+                return;
+            }
+            const update = {};
+            Object.keys(changes).forEach(function (key) {
+                update[key] = changes[key].newValue;
+            });
+            updateSettings(update);
+        }
+
+        function updateSettings(update) {
+            settings = Object.assign({}, settings, update);
+            last = null;
+        }
+
+        if (options.storage && options.storage.sync) {
+            try {
+                options.storage.sync.get(Object.assign({}, core.DEFAULT_SETTINGS), function (stored) {
+                    if (stored) {
+                        updateSettings(stored);
+                    }
+                });
+                options.storage.onChanged.addListener(onStorageChanged);
+            } catch (e) {
+                // Storage unavailable (e.g. extension reloaded): keep defaults.
+            }
+        }
+
+        win.addEventListener('input', onInput, true);
+        win.addEventListener('beforeinput', onBeforeInput, true);
+        win.addEventListener('keydown', onKeyDown, true);
+        win.addEventListener('pointerdown', onPointerDown, true);
+
+        return {
+            updateSettings: updateSettings,
+            uninstall: function () {
+                win.removeEventListener('input', onInput, true);
+                win.removeEventListener('beforeinput', onBeforeInput, true);
+                win.removeEventListener('keydown', onKeyDown, true);
+                win.removeEventListener('pointerdown', onPointerDown, true);
+                if (options.storage && options.storage.onChanged) {
+                    try {
+                        options.storage.onChanged.removeListener(onStorageChanged);
+                    } catch (e) {
+                        // ignore
+                    }
+                }
+            }
+        };
+    }
+
+    /** The real element that received the input, also inside open shadow roots. */
+    function getTarget(event) {
+        const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+        const target = path.length > 0 ? path[0] : event.target;
+        return target && target.nodeType === 1 /* ELEMENT_NODE */ ? target : null;
+    }
+
+    function isExcluded(el) {
+        return typeof el.closest === 'function' && el.closest(EXCLUDED_SELECTOR) !== null;
+    }
+
+    function isContentEditable(el) {
+        if (typeof el.isContentEditable === 'boolean') {
+            return el.isContentEditable;
+        }
+        // Fallback for environments without isContentEditable (e.g. jsdom).
+        const host = el.closest('[contenteditable]');
+        return host !== null && host.getAttribute('contenteditable') !== 'false';
+    }
+
+    function execInsertText(doc, text) {
+        if (typeof doc.execCommand !== 'function') {
+            return false;
+        }
+        try {
+            return doc.execCommand('insertText', false, text) === true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function dispatchInput(win, el, data) {
+        let event;
+        try {
+            event = new win.InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: data });
+        } catch (e) {
+            event = new win.Event('input', { bubbles: true, composed: true });
+        }
+        el.dispatchEvent(event);
+    }
+
+    /** The page host and, inside frames, the top-level page host (for per-site disabling). */
+    function getHosts(win) {
+        const hosts = [win.location.hostname];
+        try {
+            if (win.top && win.top !== win) {
+                hosts.push(win.top.location.hostname);
+            }
+        } catch (e) {
+            // Cross-origin top frame: fall back to ancestorOrigins (Chromium).
+            const ancestors = win.location.ancestorOrigins;
+            if (ancestors && ancestors.length > 0) {
+                try {
+                    hosts.push(new URL(ancestors[ancestors.length - 1]).hostname);
+                } catch (ignored) {
+                    // ignore malformed origin
+                }
+            }
+        }
+        return hosts.filter(Boolean);
+    }
+
+    if (isNode) {
+        module.exports = { install: install, getHosts: getHosts };
+    } else if (!root.__doubleSpacePeriodInstalled) {
+        root.__doubleSpacePeriodInstalled = true;
+        // chrome.* with callbacks works in Chromium and in Firefox.
+        install(root, { storage: root.chrome && root.chrome.storage });
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : this));
