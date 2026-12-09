@@ -181,6 +181,12 @@ describe('Google Docs mode: trackTypedKey / shouldReplaceTyped', () => {
         assert.equal(type(['a', '.', 'Backspace', 'Backspace', ' ', ' ']).triggered, false);
     });
 
+    test('Ctrl/Alt/Cmd+Backspace (delete a word) forget the context', () => {
+        assert.equal(type(['a', ' ', 'x', { key: 'Backspace', ctrlKey: true }, ' ']).triggered, false);
+        assert.equal(type(['a', ' ', 'x', { key: 'Backspace', altKey: true }, ' ']).triggered, false);
+        assert.equal(type(['a', ' ', 'x', { key: 'Backspace', metaKey: true }, ' ']).triggered, false);
+    });
+
     test('space with a modifier never triggers', () => {
         assert.equal(type(['a', ' ', { key: ' ', ctrlKey: true }]).triggered, false);
     });
