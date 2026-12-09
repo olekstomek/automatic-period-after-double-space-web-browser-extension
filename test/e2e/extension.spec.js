@@ -87,3 +87,54 @@ test('popup: turning the extension off stops the replacement', async ({ page, co
     await expect(textarea).toHaveValue('Off  ');
     expect(errors).toEqual([]);
 });
+
+test('contenteditable: word in bold or in a link still gets a period', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold');
+    await editable.press('Control+B');
+    await editable.pressSequentially('  next');
+    await expect(editable).toHaveText('Bold. next');
+
+    await editable.evaluate((el) => {
+        el.innerHTML = 'See <a href="#">link</a>';
+        const range = document.createRange();
+        range.setStartAfter(el.lastChild);
+        range.collapse(true);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+    });
+    await page.keyboard.type('  ok');
+    await expect(editable).toHaveText('See link. ok');
+});
+
+test('contenteditable: Backspace and Ctrl+Z restore the two spaces', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    await editable.pressSequentially('Hello  ');
+    await expect(editable).toHaveText('Hello. ');
+    await editable.press('Backspace');
+    await expect(editable).toHaveText('Hello  ');
+    await editable.pressSequentially('x');
+    await editable.press('Control+A');
+    await editable.press('Delete');
+    await editable.pressSequentially('Again  ');
+    await editable.press(UNDO);
+    await expect(editable).toHaveText('Again  ');
+});
+
+test('per-site switch: a disabled host is left alone', async ({ page, context }) => {
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${EXTENSION_ID}/popup.html`);
+    // The popup stores hosts exactly like this when "Enabled on <site>" is unchecked.
+    await popup.evaluate(() => chrome.storage.sync.set({ disabledHosts: ['127.0.0.1'] }));
+    await popup.close();
+
+    const textarea = page.locator('#textarea');
+    await textarea.pressSequentially('Site  ');
+    await expect(textarea).toHaveValue('Site  ');
+    await expect(page.frameLocator('#frame').locator('#in-frame')).toBeVisible();
+    await page.frameLocator('#frame').locator('#in-frame').pressSequentially('Frame  ');
+    await expect(page.frameLocator('#frame').locator('#in-frame')).toHaveValue('Frame  ');
+});

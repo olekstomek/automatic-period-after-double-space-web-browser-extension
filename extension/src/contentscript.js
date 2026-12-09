@@ -22,7 +22,17 @@
         '[data-double-space-period="off"]'
     ].join(', ');
 
-    const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+    // Keys that do not mean "the user moved on". Android virtual keyboards report
+    // every key, Backspace included, as "Unidentified"; the input/beforeinput
+    // checks below still guard the revert there.
+    const NEUTRAL_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Unidentified']);
+
+    // Inline (phrasing) elements a word may end in, e.g. "<b>word</b>  ".
+    // Block elements and <br> end the search: two spaces at the start of a
+    // line never become a period.
+    const INLINE_TAGS = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM',
+        'FONT', 'I', 'INS', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRIKE', 'STRONG', 'SUB', 'SUP',
+        'TIME', 'U', 'VAR']);
 
     /**
      * Attach the behaviour to a window.
@@ -83,14 +93,22 @@
                 return;
             }
             const node = selection.anchorNode;
+            const offset = selection.anchorOffset;
             if (!node || node.nodeType !== 3 /* TEXT_NODE */) {
                 return;
             }
-            const replacement = core.findReplacement(node.data, selection.anchorOffset);
+            // The word may end in another inline element ("<b>word</b>  "),
+            // so look at the last few characters across inline boundaries.
+            const chars = charsBefore(target, node, offset, 4);
+            const before = chars.map(function (c) { return c.node.data[c.offset]; }).join('');
+            const replacement = core.findReplacement(before, before.length);
             if (!replacement) {
                 return;
             }
-            replaceInContentEditable(target, selection, node, replacement);
+            const start = chars[replacement.start];
+            replaceInContentEditable(target, selection,
+                { startNode: start.node, startOffset: start.offset, endNode: node, endOffset: offset },
+                replacement.text);
             const after = getSelectionFor(target);
             last = { target: target, node: after.anchorNode, end: after.anchorOffset };
         }
@@ -118,13 +136,16 @@
             if (selection && selection.isCollapsed && selection.anchorNode === previous.node &&
                 selection.anchorOffset === previous.end && core.canRevert(previous.node.data, previous.end)) {
                 event.preventDefault();
-                replaceInContentEditable(target, selection, previous.node, revert);
+                replaceInContentEditable(target, selection, {
+                    startNode: previous.node, startOffset: revert.start,
+                    endNode: previous.node, endOffset: revert.end
+                }, revert.text);
             }
         }
 
         function onKeyDown(event) {
             // Any other key (arrows, letters, Enter...) means the user moved on.
-            if (event.key !== 'Backspace' && !MODIFIER_KEYS.has(event.key)) {
+            if (event.key !== 'Backspace' && !NEUTRAL_KEYS.has(event.key)) {
                 last = null;
             }
         }
@@ -148,22 +169,30 @@
             }
         }
 
-        function replaceInContentEditable(target, selection, node, replacement) {
+        function replaceInContentEditable(target, selection, where, text) {
             applying = true;
             try {
                 const range = doc.createRange();
-                range.setStart(node, replacement.start);
-                range.setEnd(node, replacement.end);
+                range.setStart(where.startNode, where.startOffset);
+                range.setEnd(where.endNode, where.endOffset);
+                const expected = range.toString();
                 selection.removeAllRanges();
                 selection.addRange(range);
-                if (!execInsertText(doc, replacement.text)) {
-                    node.replaceData(replacement.start, replacement.end - replacement.start, replacement.text);
+                if (!execInsertText(doc, text)) {
+                    // execCommand unavailable or cancelled (e.g. by an editor's
+                    // beforeinput handler). Edit the DOM ourselves, but only if
+                    // the editor did not already change that text.
+                    if (!where.startNode.isConnected || range.toString() !== expected) {
+                        return;
+                    }
+                    range.deleteContents();
+                    where.startNode.insertData(where.startOffset, text);
                     const caret = doc.createRange();
-                    caret.setStart(node, replacement.start + replacement.text.length);
+                    caret.setStart(where.startNode, where.startOffset + text.length);
                     caret.collapse(true);
                     selection.removeAllRanges();
                     selection.addRange(caret);
-                    dispatchInput(win, target, replacement.text);
+                    dispatchInput(win, target, text);
                 }
             } finally {
                 applying = false;
@@ -248,6 +277,52 @@
         // Fallback for environments without isContentEditable (e.g. jsdom).
         const host = el.closest('[contenteditable]');
         return host !== null && host.getAttribute('contenteditable') !== 'false';
+    }
+
+    function isInline(node) {
+        return node.nodeType === 1 && INLINE_TAGS.has(String(node.tagName).toUpperCase());
+    }
+
+    /** The text node before `node` in the same line of `host`, crossing inline elements only. */
+    function previousTextNode(node, host) {
+        let current = node;
+        for (;;) {
+            while (!current.previousSibling) {
+                current = current.parentNode;
+                if (!current || current === host || !isInline(current)) {
+                    return null;
+                }
+            }
+            current = current.previousSibling;
+            while (isInline(current) && current.lastChild) {
+                current = current.lastChild;
+            }
+            if (current.nodeType === 3 /* TEXT_NODE */) {
+                return current;
+            }
+            if (current.nodeType === 1 && !isInline(current)) {
+                return null; // <br>, <div>, <img>...
+            }
+            // Empty inline element or comment: keep looking.
+        }
+    }
+
+    /**
+     * The last `count` characters before (node, offset), as {node, offset}
+     * positions in document order, possibly spread over several text nodes.
+     */
+    function charsBefore(host, node, offset, count) {
+        const chars = [];
+        let current = node;
+        let end = offset;
+        while (current && chars.length < count) {
+            for (let i = end - 1; i >= 0 && chars.length < count; i--) {
+                chars.unshift({ node: current, offset: i });
+            }
+            current = previousTextNode(current, host);
+            end = current ? current.data.length : 0;
+        }
+        return chars;
     }
 
     function execInsertText(doc, text) {

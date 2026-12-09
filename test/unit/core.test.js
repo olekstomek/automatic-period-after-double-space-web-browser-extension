@@ -36,6 +36,7 @@ describe('findReplacement', () => {
         assert.equal(typed('Zażółć gęślą jaźń  |'), 'Zażółć gęślą jaźń. ');
         assert.equal(typed('Straße  |'), 'Straße. ');
         assert.equal(typed('Привет  |'), 'Привет. ');
+        assert.equal(typed('Math 𝐀  |'), 'Math 𝐀. '); // letter outside the BMP (surrogate pair)
     });
 
     test('works after closing brackets and quotes', () => {

@@ -193,6 +193,15 @@ describe('Backspace right after the replacement', () => {
         assert.equal(el.value, 'Hello.');
     });
 
+    test('Android keyboards ("Unidentified" key) can still revert', () => {
+        setup('<textarea></textarea>');
+        const el = doc.querySelector('textarea');
+        typeInto(el, 'Hello  ');
+        el.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, key: 'Unidentified' }));
+        backspace(el);
+        assert.equal(el.value, 'Hello  ');
+    });
+
     test('works normally after a key that moves the caret', () => {
         setup('<textarea></textarea>');
         const el = doc.querySelector('textarea');
@@ -228,6 +237,78 @@ describe('contenteditable', () => {
         assert.doesNotThrow(() => {
             doc.body.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: ' ' }));
         });
+    });
+
+    /** Put the caret at (node, offset), type one space there and fire "input". */
+    function typeSpaceAt(el, node, offset) {
+        node.insertData(offset, ' ');
+        const range = doc.createRange();
+        range.setStart(node, offset + 1);
+        range.collapse(true);
+        win.getSelection().removeAllRanges();
+        win.getSelection().addRange(range);
+        el.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: ' ' }));
+    }
+
+    test('word ending in a formatted or linked element (<b>, <a>) still gets a period', () => {
+        const cases = {
+            '<b>Bold</b>\u00a0': 'Bold. ',
+            '<a href="#">link</a>\u00a0': 'link. ',
+            '<span><i>deep</i></span><span></span>\u00a0': 'deep. '
+        };
+        for (const [html, expected] of Object.entries(cases)) {
+            setup(`<div contenteditable="true">${html}</div>`);
+            const el = doc.querySelector('div');
+            const text = el.lastChild;
+            typeSpaceAt(el, text, 1);
+            assert.equal(el.textContent, expected, html);
+            assert.match(el.lastChild.data, /^\. $/, html);
+        }
+    });
+
+    test('two spaces split over two elements are both replaced', () => {
+        setup('<div contenteditable="true"><b>Bold\u00a0</b></div>');
+        const el = doc.querySelector('div');
+        el.appendChild(doc.createTextNode(''));
+        typeSpaceAt(el, el.lastChild, 0);
+        assert.equal(el.textContent, 'Bold. ');
+    });
+
+    test('no period across a line break or a block boundary', () => {
+        for (const html of ['Hello<br>\u00a0', 'Hello<div>\u00a0</div>', '<p>Hello</p><p>\u00a0</p>']) {
+            setup(`<div contenteditable="true">${html}</div>`);
+            const el = doc.querySelector('div');
+            const before = el.textContent;
+            const walker = doc.createTreeWalker(el, 4 /* SHOW_TEXT */);
+            let text = null;
+            while (walker.nextNode()) {
+                text = walker.currentNode;
+            }
+            typeSpaceAt(el, text, 1);
+            assert.equal(el.textContent, before + ' ', html);
+        }
+    });
+
+    test('fallback does not edit text that an editor already changed', () => {
+        setup('<div contenteditable="true">Hello\u00a0</div>');
+        const el = doc.querySelector('div');
+        // An editor that cancels execCommand and rewrites the text itself.
+        doc.execCommand = () => {
+            el.firstChild.data = 'Hello. ';
+            return false;
+        };
+        typeSpaceAt(el, el.firstChild, 6);
+        assert.equal(el.textContent, 'Hello. ');
+    });
+
+    test('Backspace right after the period restores the spaces', () => {
+        setup('<div contenteditable="true"><b>Bold</b>\u00a0</div>');
+        const el = doc.querySelector('div');
+        typeSpaceAt(el, el.lastChild, 1);
+        const event = new win.InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' });
+        el.dispatchEvent(event);
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(el.textContent, 'Bold  ');
     });
 
     test('contenteditable="false" is ignored', () => {

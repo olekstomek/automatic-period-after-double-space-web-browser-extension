@@ -36,7 +36,9 @@
         if (!SPACE.test(text[caret - 1]) || !SPACE.test(text[caret - 2])) {
             return null;
         }
-        if (!WORD_END.test(text.slice(0, caret - 2))) {
+        // Only the last character before the spaces matters; 2 code units are enough
+        // for a letter outside the BMP. Avoids copying the whole field on every space.
+        if (!WORD_END.test(text.slice(Math.max(0, caret - 4), caret - 2))) {
             return null;
         }
         return { start: caret - 2, end: caret, text: REPLACEMENT };
