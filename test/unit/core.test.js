@@ -134,3 +134,54 @@ describe('isDisabledFor', () => {
         assert.equal(core.isDisabledFor(settings, ['frame.example', 'github.com']), true);
     });
 });
+
+describe('Google Docs mode: trackTypedKey / shouldReplaceTyped', () => {
+    /** Feed keys to the tracker; return the buffer and whether the last key triggers. */
+    function type(keys) {
+        let buffer = '';
+        let triggered = false;
+        for (const k of keys) {
+            const event = typeof k === 'string' ? { key: k } : k;
+            triggered = core.shouldReplaceTyped(buffer, event);
+            buffer = triggered ? core.REPLACEMENT : core.trackTypedKey(buffer, event);
+        }
+        return { buffer, triggered };
+    }
+
+    test('word + two spaces triggers', () => {
+        assert.equal(type(['H', 'i', ' ', ' ']).triggered, true);
+        assert.equal(type(['ą', ' ', ' ']).triggered, true);
+        assert.equal(type(['x', ')', ' ', ' ']).triggered, true);
+    });
+
+    test('one space, punctuation or triple space does not trigger', () => {
+        assert.equal(type(['H', 'i', ' ']).triggered, false);
+        assert.equal(type(['.', ' ', ' ']).triggered, false);
+        assert.equal(type(['a', ' ', ' ', ' ']).triggered, false);
+    });
+
+    test('the buffer keeps only the last 4 characters', () => {
+        assert.equal(type(['a', 'b', 'c', 'd', 'e', 'f']).buffer, 'cdef');
+    });
+
+    test('navigation, Enter and shortcuts forget the context', () => {
+        assert.equal(type(['a', ' ', 'ArrowLeft', ' ']).triggered, false);
+        assert.equal(type(['a', 'Enter', ' ', ' ']).triggered, false);
+        assert.equal(type(['a', ' ', { key: 'v', ctrlKey: true }, ' ']).triggered, false);
+        assert.equal(type(['a', ' ', { key: 'z', metaKey: true }, ' ']).triggered, false);
+    });
+
+    test('Shift and AltGr (Ctrl+Alt) still count as typing', () => {
+        assert.equal(type(['Shift', 'A', ' ', ' ']).triggered, true);
+        assert.equal(type([{ key: 'ą', ctrlKey: true, altKey: true }, ' ', ' ']).triggered, true);
+    });
+
+    test('Backspace removes the last remembered character', () => {
+        assert.equal(type(['a', ' ', 'x', 'Backspace', ' ']).triggered, true);
+        assert.equal(type(['a', '.', 'Backspace', 'Backspace', ' ', ' ']).triggered, false);
+    });
+
+    test('space with a modifier never triggers', () => {
+        assert.equal(type(['a', ' ', { key: ' ', ctrlKey: true }]).triggered, false);
+    });
+});
