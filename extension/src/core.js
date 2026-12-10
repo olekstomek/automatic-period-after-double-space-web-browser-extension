@@ -103,6 +103,46 @@
         return String(host).trim().toLowerCase().replace(/^www\./, '');
     }
 
+    /**
+     * Google Docs (experimental): Docs draws text on a canvas and clears its hidden
+     * input after every key, so the text before the caret cannot be read. Instead
+     * the last few typed characters are remembered from key presses.
+     *
+     * @param {string} buffer the characters typed so far (at most the last 4)
+     * @param {{key: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean}} event
+     * @returns {string} the new buffer; empty when the caret may have moved
+     */
+    function trackTypedKey(buffer, event) {
+        const key = event && event.key;
+        if (key === 'Backspace') {
+            // Ctrl/Alt/Cmd+Backspace delete a whole word or line: the context is unknown.
+            if (event.ctrlKey || event.altKey || event.metaKey) {
+                return '';
+            }
+            return Array.from(buffer || '').slice(0, -1).join('');
+        }
+        if (MODIFIER_ONLY_KEYS.has(key)) {
+            return buffer || '';
+        }
+        // Ctrl+Alt is AltGr on Windows (e.g. "ą" on a Polish keyboard): still typing.
+        const shortcut = event.metaKey || (event.ctrlKey && !event.altKey);
+        if (typeof key !== 'string' || Array.from(key).length !== 1 || shortcut) {
+            return ''; // Enter, arrows, Tab, Ctrl+V, ... : the caret context is unknown
+        }
+        return Array.from((buffer || '') + key).slice(-4).join('');
+    }
+
+    /** Should this space key turn the two spaces into ". " (Google Docs mode)? */
+    function shouldReplaceTyped(buffer, event) {
+        if (!event || event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) {
+            return false;
+        }
+        const text = (buffer || '') + ' ';
+        return findReplacement(text, text.length) !== null;
+    }
+
+    const MODIFIER_ONLY_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+
     const api = {
         REPLACEMENT: REPLACEMENT,
         findReplacement: findReplacement,
@@ -111,7 +151,10 @@
         isSupportedTextField: isSupportedTextField,
         isDisabledFor: isDisabledFor,
         normalizeHost: normalizeHost,
-        DEFAULT_SETTINGS: Object.freeze({ enabled: true, disabledHosts: [] })
+        trackTypedKey: trackTypedKey,
+        shouldReplaceTyped: shouldReplaceTyped,
+        // googleDocs: experimental Google Docs mode, off by default.
+        DEFAULT_SETTINGS: Object.freeze({ enabled: true, disabledHosts: [], googleDocs: false })
     };
 
     if (typeof module !== 'undefined' && module.exports) {

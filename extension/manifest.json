@@ -25,6 +25,10 @@
         "all_frames": true,
         "match_about_blank": true,
         "run_at": "document_start"
+    }, {
+        "matches": ["https://docs.google.com/document/*"],
+        "js": ["src/core.js", "src/gdocs.js"],
+        "run_at": "document_idle"
     }],
     "browser_specific_settings": {
         "gecko": {
