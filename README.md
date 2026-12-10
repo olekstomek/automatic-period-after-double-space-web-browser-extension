@@ -56,8 +56,6 @@ Settings are kept in `chrome.storage.sync`, so they follow your browser profile.
   read; only Google Docs has an experimental mode (below).
 - In Firefox a field inside a cross-origin iframe follows the global switch, but not the
   per-site switch of the page around it.
-- Typing two spaces in the middle of a word (`Hello|world`) gives `Hello.  world`, the same as
-  typing them after a word.
 
 ### Google Docs (experimental)
 
