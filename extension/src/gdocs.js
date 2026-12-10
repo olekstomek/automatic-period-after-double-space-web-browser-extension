@@ -19,6 +19,12 @@
 
     const EVENT_TARGET_IFRAME = 'iframe.docs-texteventtarget-iframe';
 
+    // Virtual key codes (keydown/keyup) of the characters in core.REPLACEMENT.
+    const VIRTUAL_KEYS = {
+        '.': { code: 'Period', keyCode: 190 },
+        ' ': { code: 'Space', keyCode: 32 }
+    };
+
     /**
      * @param {Window} win the top-level Google Docs window
      * @param {{settings?: object, storage?: object}} [options]
@@ -124,6 +130,21 @@
         function updateSettings(update) {
             settings = Object.assign({}, settings, update);
             buffer = '';
+            syncObserver();
+        }
+
+        // Docs changes its DOM all the time. The mode is off by default, so watch
+        // the DOM (and look for the key frame) only while it is switched on.
+        let observer = null;
+        function syncObserver() {
+            if (isActive() && !observer) {
+                observer = new win.MutationObserver(scan);
+                observer.observe(doc.documentElement || doc, { childList: true, subtree: true });
+                scan();
+            } else if (!isActive() && observer) {
+                observer.disconnect();
+                observer = null;
+            }
         }
 
         if (options.storage && options.storage.sync) {
@@ -141,14 +162,15 @@
 
         // Clicks on the canvas move the caret: forget what was typed.
         win.addEventListener('pointerdown', reset, true);
-        const observer = new win.MutationObserver(scan);
-        observer.observe(doc.documentElement || doc, { childList: true, subtree: true });
-        scan();
+        syncObserver();
 
         return {
             updateSettings: updateSettings,
             uninstall: function () {
-                observer.disconnect();
+                if (observer) {
+                    observer.disconnect();
+                    observer = null;
+                }
                 win.removeEventListener('pointerdown', reset, true);
                 attached.splice(0).forEach(function (a) { a.remove(); });
                 if (options.storage && options.storage.onChanged) {
@@ -173,10 +195,16 @@
     function typeText(view, target, text) {
         Array.from(text).forEach(function (ch) {
             const code = ch.codePointAt(0);
-            const k = { key: ch, code: ch === ' ' ? 'Space' : '', keyCode: ch === ' ' ? 32 : code, charCode: code };
-            target.dispatchEvent(keyEvent(view, 'keydown', Object.assign({}, k, { charCode: 0 })));
-            target.dispatchEvent(keyEvent(view, 'keypress', Object.assign({}, k, { keyCode: code })));
-            target.dispatchEvent(keyEvent(view, 'keyup', Object.assign({}, k, { charCode: 0 })));
+            // keydown/keyup carry the virtual key code, keypress the character code.
+            // They differ for "." (190 vs 46): keyCode 46 on keydown is the Delete key.
+            const vk = VIRTUAL_KEYS[ch];
+            if (!vk) {
+                throw new Error('No virtual key code for ' + JSON.stringify(ch));
+            }
+            const k = { key: ch, code: vk.code, keyCode: vk.keyCode, charCode: 0 };
+            target.dispatchEvent(keyEvent(view, 'keydown', k));
+            target.dispatchEvent(keyEvent(view, 'keypress', Object.assign({}, k, { keyCode: code, charCode: code })));
+            target.dispatchEvent(keyEvent(view, 'keyup', k));
         });
     }
 

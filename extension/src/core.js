@@ -115,6 +115,10 @@
     function trackTypedKey(buffer, event) {
         const key = event && event.key;
         if (key === 'Backspace') {
+            // Ctrl/Alt/Cmd+Backspace delete a whole word or line: the context is unknown.
+            if (event.ctrlKey || event.altKey || event.metaKey) {
+                return '';
+            }
             return Array.from(buffer || '').slice(0, -1).join('');
         }
         if (MODIFIER_ONLY_KEYS.has(key)) {
