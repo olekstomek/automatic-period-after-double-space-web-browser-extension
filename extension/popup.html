@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <title>Period Formed By Double Space</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+    <h1>Period Formed By Double Space</h1>
+    <p>Type two spaces after a word to get a period and a space.</p>
+
+    <label class="row">
+        <input type="checkbox" id="enabled">
+        <span>Enabled everywhere</span>
+    </label>
+
+    <label class="row" id="site-row" hidden>
+        <input type="checkbox" id="site-enabled">
+        <span>Enabled on <strong id="site-host"></strong></span>
+    </label>
+
+    <p class="footer">
+        <a href="https://github.com/olekstomek/automatic-period-after-double-space-web-browser-extension"
+           target="_blank" rel="noopener noreferrer">Source code</a>
+    </p>
+
+    <script src="src/core.js"></script>
+    <script src="popup.js"></script>
+</body>
+
+</html>

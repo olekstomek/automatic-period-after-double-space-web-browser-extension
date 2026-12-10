@@ -1,0 +1,31 @@
+body {
+    width: 240px;
+    margin: 12px;
+    font: 13px/1.4 system-ui, sans-serif;
+}
+
+h1 {
+    font-size: 14px;
+    margin: 0 0 6px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+    cursor: pointer;
+}
+
+.row[hidden] {
+    display: none;
+}
+
+#site-host {
+    word-break: break-all;
+}
+
+.footer {
+    margin-top: 12px;
+    font-size: 12px;
+}

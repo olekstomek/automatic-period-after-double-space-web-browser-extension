@@ -1,0 +1,25 @@
+{
+  "name": "period-formed-by-double-space",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Browser extension that turns a double space after a word into a period and a space.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"test/unit/**/*.test.js\" \"test/dom/**/*.test.js\"",
+    "test:unit": "node --test \"test/unit/**/*.test.js\"",
+    "test:dom": "node --test \"test/dom/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "lint": "web-ext lint --source-dir extension",
+    "build": "web-ext build --source-dir extension --artifacts-dir dist --overwrite-dest",
+    "start:firefox": "web-ext run --source-dir extension",
+    "start:chromium": "web-ext run --source-dir extension --target chromium"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "jsdom": "^31.0.1",
+    "web-ext": "^10.9.0"
+  }
+}
