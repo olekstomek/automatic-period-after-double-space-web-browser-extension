@@ -2,7 +2,10 @@
 
 [![CI](https://github.com/olekstomek/automatic-period-after-double-space-web-browser-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/olekstomek/automatic-period-after-double-space-web-browser-extension/actions/workflows/ci.yml)
 
-This extension turns a double space typed after a word into a period and a space.
+This extension turns a double space typed after a word into a period and a space, just like
+mobile keyboards (e.g. Gboard) do: one key pressed twice instead of reaching for the period key.
+
+![double space turns into a period](docs/demo-contenteditable.gif)
 
 You can install in your browser:
 
@@ -16,26 +19,11 @@ You can install in your browser:
 > stores soon. Until then the stores may still offer the previous version, which works only in
 > plain text fields.
 
-This extension saves you from reaching for the period key. All you have to do is use a space twice at the end of the sentence (similar to the keyboard, e.g. Gboard). This way you get a period at the end of the sentence and a space. You can keep writing your text.
-
-Example:
-
-This is the first sentence `<space>` `<space>` This is the second sentence `<space>` `<space>`
-
-You will receive as a result:
-This is the first sentence`. `This is the second sentence`. ` 
-
-![double_space_create_period](https://user-images.githubusercontent.com/26818304/103561659-1baae400-4eba-11eb-8515-4f834e92d48a.gif)
-
-Faster input of content - at the end of the sentence, you only need to use one key (space) twice to have the same effect as pressing the two buttons space and period.
-
 ## Where it works
 
 - `<textarea>`, `<input type="text">` and `<input type="search">`
 - rich text editors based on `contenteditable` (e.g. mail and chat apps)
 - fields inside iframes and open shadow roots
-
-![double space in a rich text editor](docs/demo-contenteditable.gif)
 
 It never touches password, email, URL, number and other non-prose fields, read-only fields
 or code editors (CodeMirror, Monaco, Ace). A page author can opt a field out with
