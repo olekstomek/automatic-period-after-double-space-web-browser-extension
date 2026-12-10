@@ -133,12 +133,19 @@
                 return;
             }
             const selection = getSelectionFor(target);
-            if (selection && selection.isCollapsed && selection.anchorNode === previous.node &&
-                selection.anchorOffset === previous.end && core.canRevert(previous.node.data, previous.end)) {
+            if (!selection || !selection.isCollapsed || selection.anchorNode !== previous.node ||
+                selection.anchorOffset !== previous.end || !previous.node.isConnected) {
+                return;
+            }
+            // ". " may span two text nodes ("<b>Bold.</b>&nbsp;"), so read the
+            // two characters across inline boundaries.
+            const chars = charsBefore(target, previous.node, previous.end, 2);
+            const before = chars.map(function (c) { return c.node.data[c.offset]; }).join('');
+            if (chars.length === 2 && core.canRevert(before, 2)) {
                 event.preventDefault();
                 replaceInContentEditable(target, selection, {
-                    startNode: previous.node, startOffset: revert.start,
-                    endNode: previous.node, endOffset: revert.end
+                    startNode: chars[0].node, startOffset: chars[0].offset,
+                    endNode: previous.node, endOffset: previous.end
                 }, revert.text);
             }
         }
@@ -178,6 +185,34 @@
                 const expected = range.toString();
                 selection.removeAllRanges();
                 selection.addRange(range);
+                // Chromium: when insertText replaces a selection that starts at
+                // the beginning of a text node right after an inline element
+                // ("<b>Bold</b>|  ") with text that ends in a plain space, the
+                // text goes into that element, and so does everything typed
+                // next. The same happens when the selection starts inside the
+                // element ("<b>Bold </b> |", space typed before Ctrl+B off).
+                // At such a boundary only the first character changes ("  " to
+                // ". " and back: the second space stays where it is), so replace
+                // just that one (a space as a no-break space, as Chromium stores
+                // it) and put the caret back after the second space. One
+                // insertText call: one undo step in every browser.
+                if (atBoundary(where, expected, text)) {
+                    const first = doc.createRange();
+                    first.setStart(where.startNode, where.startOffset);
+                    first.setEnd(where.startNode, where.startOffset + 1);
+                    selection.removeAllRanges();
+                    selection.addRange(first);
+                    const head = text[0] === ' ' ? '\u00a0' : text[0];
+                    if (!execInsertText(doc, head)) {
+                        if (!where.startNode.isConnected || first.toString() !== expected[0]) {
+                            return;
+                        }
+                        where.startNode.replaceData(where.startOffset, 1, head);
+                        dispatchInput(win, target, head);
+                    }
+                    caretAfterSpace(selection, where);
+                    return;
+                }
                 if (!execInsertText(doc, text)) {
                     // execCommand unavailable or cancelled (e.g. by an editor's
                     // beforeinput handler). Edit the DOM ourselves, but only if
@@ -323,6 +358,33 @@
             end = current ? current.data.length : 0;
         }
         return chars;
+    }
+
+    /**
+     * Does replacing `where` (currently `expected`) with `text` cross an inline
+     * element boundary where Chromium would move the text into that element?
+     * Only for the two-character swaps "  " <-> ". ", whose second character
+     * (a space) does not change.
+     */
+    function atBoundary(where, expected, text) {
+        return text.length === 2 && expected.length === 2 && text[1] === ' ' &&
+            /[ \u00a0]/.test(expected[1]) &&
+            (where.startOffset === 0 || where.startNode !== where.endNode);
+    }
+
+    /** Collapse the selection right after the unchanged second space of `where`. */
+    function caretAfterSpace(selection, where) {
+        const node = where.endNode;
+        if (node.isConnected && /[ \u00a0]/.test(node.data[where.endOffset - 1] || '')) {
+            selection.collapse(node, where.endOffset);
+            return;
+        }
+        // The editor rebuilt the text node: step over the space after the caret.
+        const caret = selection.anchorNode;
+        const offset = selection.anchorOffset;
+        if (caret && caret.nodeType === 3 /* TEXT_NODE */ && /[ \u00a0]/.test(caret.data[offset] || '')) {
+            selection.collapse(caret, offset + 1);
+        }
     }
 
     function execInsertText(doc, text) {

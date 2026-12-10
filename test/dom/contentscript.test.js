@@ -308,7 +308,87 @@ describe('contenteditable', () => {
         const event = new win.InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' });
         el.dispatchEvent(event);
         assert.equal(event.defaultPrevented, true);
-        assert.equal(el.textContent, 'Bold  ');
+        assert.equal(el.textContent, 'Bold\u00a0 ');
+    });
+
+    // A fake execCommand('insertText') that edits the selection like a browser.
+    function recordingExecCommand(calls) {
+        return (command, ui, value) => {
+            calls.push(value);
+            const selection = win.getSelection();
+            const range = selection.getRangeAt(0);
+            range.deleteContents();
+            const node = range.startContainer;
+            node.insertData(range.startOffset, value);
+            selection.collapse(node, range.startOffset + value.length);
+            return true;
+        };
+    }
+
+    function backspace(el) {
+        const event = new win.InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' });
+        el.dispatchEvent(event);
+        return event;
+    }
+
+    test('after an inline element only the first space is replaced (Chromium puts ". " inside a preceding <b>)', () => {
+        setup('<div contenteditable="true"><b>Bold</b>\u00a0</div>');
+        const el = doc.querySelector('div');
+        const calls = [];
+        doc.execCommand = recordingExecCommand(calls);
+        typeSpaceAt(el, el.lastChild, 1);
+        assert.deepEqual(calls, ['.']); // one insertText call: one undo step
+        assert.equal(el.innerHTML, '<b>Bold</b>. ');
+        assert.equal(win.getSelection().anchorNode, el.lastChild);
+        assert.equal(win.getSelection().anchorOffset, 2); // after the second space
+
+        // Backspace revert: the period becomes a no-break space, the space stays.
+        assert.equal(backspace(el).defaultPrevented, true);
+        assert.deepEqual(calls, ['.', '\u00a0']);
+        assert.equal(el.innerHTML, '<b>Bold</b>&nbsp; ');
+        assert.equal(win.getSelection().anchorOffset, 2);
+    });
+
+    test('first space inside <b>, second after it: the second one stays outside', () => {
+        // "Bold " typed in bold, Ctrl+B off, then the second space.
+        setup('<div contenteditable="true"><b>Bold\u00a0</b></div>');
+        const el = doc.querySelector('div');
+        el.appendChild(doc.createTextNode(''));
+        const calls = [];
+        doc.execCommand = recordingExecCommand(calls);
+        typeSpaceAt(el, el.lastChild, 0);
+        assert.deepEqual(calls, ['.']);
+        assert.equal(el.innerHTML, '<b>Bold.</b> ');
+        assert.equal(win.getSelection().anchorNode, el.lastChild);
+        assert.equal(win.getSelection().anchorOffset, 1);
+
+        // Backspace finds ". " across the two text nodes.
+        assert.equal(backspace(el).defaultPrevented, true);
+        assert.equal(el.innerHTML, '<b>Bold&nbsp;</b> ');
+        assert.equal(win.getSelection().anchorNode, el.lastChild);
+    });
+
+    test('inside one text node the replacement is a single insertText call', () => {
+        setup('<div contenteditable="true">Hello\u00a0</div>');
+        const el = doc.querySelector('div');
+        const calls = [];
+        doc.execCommand = (command, ui, value) => {
+            calls.push(value);
+            return false;
+        };
+        typeSpaceAt(el, el.firstChild, 6);
+        assert.deepEqual(calls, ['. ']);
+        assert.equal(el.textContent, 'Hello. ');
+    });
+
+    test('after an inline element, without execCommand the DOM is edited directly', () => {
+        setup('<div contenteditable="true"><b>Bold</b>\u00a0</div>');
+        const el = doc.querySelector('div');
+        doc.execCommand = () => false;
+        typeSpaceAt(el, el.lastChild, 1);
+        assert.equal(el.innerHTML, '<b>Bold</b>. ');
+        assert.equal(win.getSelection().anchorNode, el.lastChild);
+        assert.equal(win.getSelection().anchorOffset, 2);
     });
 
     test('contenteditable="false" is ignored', () => {

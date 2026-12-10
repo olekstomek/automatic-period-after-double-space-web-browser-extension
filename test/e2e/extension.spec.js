@@ -109,6 +109,67 @@ test('contenteditable: word in bold or in a link still gets a period', async ({ 
     await expect(editable).toHaveText('See link. ok');
 });
 
+test('contenteditable: ". " and the next words stay outside <b> after Ctrl+B off', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold');
+    await editable.press('Control+B');
+    await editable.pressSequentially('  next');
+    await expect(editable.locator('b')).toHaveText('Bold');
+    await expect(editable).toHaveText('Bold. next');
+
+    // Backspace revert keeps the spaces outside <b> too.
+    await editable.evaluate((el) => { el.innerHTML = ''; });
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold');
+    await editable.press('Control+B');
+    await editable.pressSequentially('  ');
+    await editable.press('Backspace');
+    await editable.pressSequentially('x');
+    await expect(editable.locator('b')).toHaveText('Bold');
+    await expect(editable).toHaveText('Bold  x');
+});
+
+test('contenteditable: after Ctrl+B / Ctrl+I off, one Ctrl+Z restores the two spaces outside', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    for (const [key, tag] of [['Control+B', 'b'], ['Control+I', 'i']]) {
+        await editable.evaluate((el) => { el.innerHTML = ''; });
+        await editable.press(key);
+        await editable.pressSequentially('Word');
+        await editable.press(key);
+        await editable.pressSequentially('  ');
+        await expect(editable).toHaveText('Word. ');
+        await editable.press(UNDO);
+        // toHaveText collapses spaces: compare the raw text.
+        expect(await editable.evaluate((el) => el.textContent.replace(/\u00a0/g, ' '))).toBe('Word  ');
+        await expect(editable.locator(tag)).toHaveText('Word');
+    }
+});
+
+test('contenteditable: first space typed in bold, second after Ctrl+B off: next words are not bold', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold ');
+    await editable.press('Control+B');
+    await editable.pressSequentially(' next');
+    await expect(editable).toHaveText('Bold. next');
+    await expect(editable.locator('b')).toHaveText('Bold.');
+
+    // Backspace revert works across the two text nodes.
+    await editable.evaluate((el) => { el.innerHTML = ''; });
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold ');
+    await editable.press('Control+B');
+    await editable.pressSequentially(' ');
+    await editable.press('Backspace');
+    await editable.pressSequentially('x');
+    await expect(editable).toHaveText('Bold  x');
+    await expect(editable.locator('b')).toHaveText('Bold ');
+});
+
 test('contenteditable: Backspace and Ctrl+Z restore the two spaces', async ({ page }) => {
     const editable = page.locator('#editable');
     await editable.click();
