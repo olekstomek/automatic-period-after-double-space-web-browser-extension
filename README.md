@@ -1,5 +1,8 @@
 # automatic-period-after-double-space-web-browser-extension
-This extension turns double spaces into period and space
+
+[![CI](https://github.com/olekstomek/automatic-period-after-double-space-web-browser-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/olekstomek/automatic-period-after-double-space-web-browser-extension/actions/workflows/ci.yml)
+
+This extension turns a double space typed after a word into a period and a space.
 
 You can install in your browser:
 
@@ -7,6 +10,11 @@ You can install in your browser:
 |-	|-	|-	|-	|
 
 `* allow access to search page result in opera://extensions if you need`
+
+> ℹ️ **New version coming soon.** Version 2.0 (Manifest V3, rich text editors, popup switches,
+> experimental Google Docs mode) is ready in this repository and will be published to the
+> stores soon. Until then the stores may still offer the previous version, which works only in
+> plain text fields.
 
 This extension saves you from reaching for the period key. All you have to do is use a space twice at the end of the sentence (similar to the keyboard, e.g. Gboard). This way you get a period at the end of the sentence and a space. You can keep writing your text.
 
@@ -27,6 +35,8 @@ Faster input of content - at the end of the sentence, you only need to use one k
 - rich text editors based on `contenteditable` (e.g. mail and chat apps)
 - fields inside iframes and open shadow roots
 
+![double space in a rich text editor](docs/demo-contenteditable.gif)
+
 It never touches password, email, URL, number and other non-prose fields, read-only fields
 or code editors (CodeMirror, Monaco, Ace). A page author can opt a field out with
 `data-double-space-period="off"`.
@@ -37,6 +47,15 @@ The period is added only after a word: after a letter, a digit or a closing brac
 **Undo:** press Backspace right after the period to get your two spaces back, or use Ctrl+Z.
 
 **Turn it off:** click the extension icon to switch it off everywhere or only on the current site.
+The same popup has the switch for the experimental Google Docs mode (see below).
+Settings are kept in `chrome.storage.sync`, so they follow your browser profile.
+
+**Known limitations:**
+
+- Canvas-based editors (Google Docs, Sheets, Slides, Figma…) have no text field the extension can
+  read; only Google Docs has an experimental mode (below).
+- In Firefox a field inside a cross-origin iframe follows the global switch, but not the
+  per-site switch of the page around it.
 
 ### Google Docs (experimental)
 
@@ -69,6 +88,9 @@ npm run lint        # web-ext lint (Mozilla addons-linter)
 npm run build       # ZIP for the stores in dist/
 npm run start:firefox   # try it in a temporary Firefox profile
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs tests, lint, e2e tests and the build on every
+pull request and push to `master`; the store ZIP is attached to each run as an artifact.
 
 For `test:e2e` run `npx playwright install chromium` once. To reuse an already installed
 Chromium set `CHROMIUM_PATH=/path/to/chromium` (branded Google Chrome cannot load
