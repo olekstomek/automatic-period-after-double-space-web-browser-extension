@@ -109,6 +109,28 @@ test('contenteditable: word in bold or in a link still gets a period', async ({ 
     await expect(editable).toHaveText('See link. ok');
 });
 
+test('contenteditable: ". " and the next words stay outside <b> after Ctrl+B off', async ({ page }) => {
+    const editable = page.locator('#editable');
+    await editable.click();
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold');
+    await editable.press('Control+B');
+    await editable.pressSequentially('  next');
+    await expect(editable.locator('b')).toHaveText('Bold');
+    await expect(editable).toHaveText('Bold. next');
+
+    // Backspace revert keeps the spaces outside <b> too.
+    await editable.evaluate((el) => { el.innerHTML = ''; });
+    await editable.press('Control+B');
+    await editable.pressSequentially('Bold');
+    await editable.press('Control+B');
+    await editable.pressSequentially('  ');
+    await editable.press('Backspace');
+    await editable.pressSequentially('x');
+    await expect(editable.locator('b')).toHaveText('Bold');
+    await expect(editable).toHaveText('Bold  x');
+});
+
 test('contenteditable: Backspace and Ctrl+Z restore the two spaces', async ({ page }) => {
     const editable = page.locator('#editable');
     await editable.click();

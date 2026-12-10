@@ -311,6 +311,66 @@ describe('contenteditable', () => {
         assert.equal(el.textContent, 'Bold  ');
     });
 
+    test('inserts the first character on its own (Chromium puts ". " inside a preceding <b>)', () => {
+        setup('<div contenteditable="true"><b>Bold</b>\u00a0</div>');
+        const el = doc.querySelector('div');
+        const calls = [];
+        doc.execCommand = (command, ui, value) => {
+            calls.push(value);
+            const selection = win.getSelection();
+            const range = selection.getRangeAt(0);
+            range.deleteContents();
+            const node = range.startContainer;
+            node.insertData(range.startOffset, value);
+            selection.collapse(node, range.startOffset + value.length);
+            return true;
+        };
+        typeSpaceAt(el, el.lastChild, 1);
+        assert.deepEqual(calls, ['.', ' ']);
+        assert.equal(el.innerHTML, '<b>Bold</b>. ');
+
+        // Backspace revert: a leading space goes in as a no-break space.
+        const event = new win.InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' });
+        el.dispatchEvent(event);
+        assert.equal(event.defaultPrevented, true);
+        assert.deepEqual(calls, ['.', ' ', '\u00a0', ' ']);
+        assert.equal(el.innerHTML, '<b>Bold</b>&nbsp; ');
+    });
+
+    test('inside one text node the replacement is a single insertText call', () => {
+        setup('<div contenteditable="true">Hello\u00a0</div>');
+        const el = doc.querySelector('div');
+        const calls = [];
+        doc.execCommand = (command, ui, value) => {
+            calls.push(value);
+            return false;
+        };
+        typeSpaceAt(el, el.firstChild, 6);
+        assert.deepEqual(calls, ['. ']);
+        assert.equal(el.textContent, 'Hello. ');
+    });
+
+    test('inserts the rest itself when execCommand refuses the second call', () => {
+        setup('<div contenteditable="true"><b>Bold</b>\u00a0</div>');
+        const el = doc.querySelector('div');
+        let count = 0;
+        doc.execCommand = (command, ui, value) => {
+            if (++count > 1) {
+                return false;
+            }
+            const selection = win.getSelection();
+            const range = selection.getRangeAt(0);
+            range.deleteContents();
+            range.startContainer.insertData(range.startOffset, value);
+            selection.collapse(range.startContainer, range.startOffset + value.length);
+            return true;
+        };
+        typeSpaceAt(el, el.lastChild, 1);
+        assert.equal(el.innerHTML, '<b>Bold</b>. ');
+        assert.equal(win.getSelection().anchorNode, el.lastChild);
+        assert.equal(win.getSelection().anchorOffset, 2);
+    });
+
     test('contenteditable="false" is ignored', () => {
         setup('<div contenteditable="false">Hello  </div>');
         const el = doc.querySelector('div');

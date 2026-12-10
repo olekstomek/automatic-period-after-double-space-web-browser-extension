@@ -178,7 +178,23 @@
                 const expected = range.toString();
                 selection.removeAllRanges();
                 selection.addRange(range);
-                if (!execInsertText(doc, text)) {
+                // Chromium: when insertText replaces a selection that starts at
+                // the beginning of a text node right after an inline element
+                // ("<b>Bold</b>|  ") with text that ends in a plain space, the
+                // text goes into that element, and so does everything typed
+                // next. There, insert the first character alone, a space as a
+                // no-break space (as Chromium itself stores it): it stays
+                // outside. Both calls make one typing step, so Ctrl+Z still
+                // undoes them together.
+                const split = where.startOffset === 0 && text.length > 1;
+                const head = split ? (text[0] === ' ' ? '\u00a0' : text[0]) : text;
+                const tail = split ? text.slice(1) : '';
+                if (execInsertText(doc, head)) {
+                    if (tail !== '' && !execInsertText(doc, tail)) {
+                        insertAtCaret(selection, tail);
+                        dispatchInput(win, target, tail);
+                    }
+                } else {
                     // execCommand unavailable or cancelled (e.g. by an editor's
                     // beforeinput handler). Edit the DOM ourselves, but only if
                     // the editor did not already change that text.
@@ -323,6 +339,17 @@
             end = current ? current.data.length : 0;
         }
         return chars;
+    }
+
+    /** Insert text at a collapsed selection inside a text node, without execCommand. */
+    function insertAtCaret(selection, text) {
+        const node = selection.anchorNode;
+        const offset = selection.anchorOffset;
+        if (!node || node.nodeType !== 3 /* TEXT_NODE */) {
+            return;
+        }
+        node.insertData(offset, text);
+        selection.collapse(node, offset + text.length);
     }
 
     function execInsertText(doc, text) {
