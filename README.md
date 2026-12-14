@@ -38,6 +38,8 @@ The period is added only after a word: after a letter, a digit or a closing brac
 The same popup has the switch for the experimental Google Docs mode (see below).
 Settings are kept in `chrome.storage.sync`, so they follow your browser profile.
 
+**Privacy:** the extension never stores or sends what you type; see [PRIVACY.md](PRIVACY.md).
+
 **Known limitations:**
 
 - Canvas-based editors (Google Docs, Sheets, Slides, Figma…) have no text field the extension can
@@ -92,3 +94,4 @@ Project layout:
   - `src/gdocs.js` – experimental Google Docs mode (simulated key presses)
   - `popup.html`, `popup.js` – global, per-site and Google Docs switches (`chrome.storage.sync`)
 - `test/unit`, `test/dom`, `test/e2e` – tests
+- `CHROMEWEBSTORE.md` – texts for the Chrome Web Store dashboard (permission justifications, privacy form)

@@ -10,6 +10,7 @@
     const siteBox = document.getElementById('site-enabled');
     const siteHost = document.getElementById('site-host');
     const docsBox = document.getElementById('google-docs');
+    const errorBox = document.getElementById('error');
 
     let settings = Object.assign({}, core.DEFAULT_SETTINGS);
     let host = null;
@@ -26,6 +27,36 @@
         }
     }
 
+    function showError(message) {
+        errorBox.textContent = message;
+        errorBox.hidden = !message;
+    }
+
+    /*
+     * storage.sync allows 8 KB per key (and 100 KB in total), so a very long list of
+     * disabled sites can be refused. Without a check the switch would look saved but
+     * revert on the next popup open. On failure: tell the user and show what is stored.
+     */
+    function save(values) {
+        showError('');
+        storage.set(values, function () {
+            const error = chrome.runtime.lastError;
+            if (!error) {
+                return;
+            }
+            showError('Could not save the setting: ' + (error.message || error) +
+                '. Try re-enabling some sites first.');
+            load();
+        });
+    }
+
+    function load() {
+        storage.get(Object.assign({}, core.DEFAULT_SETTINGS), function (stored) {
+            settings = Object.assign({}, core.DEFAULT_SETTINGS, stored);
+            render();
+        });
+    }
+
     function hostOf(url) {
         try {
             const parsed = new URL(url);
@@ -37,13 +68,13 @@
 
     enabledBox.addEventListener('change', function () {
         settings.enabled = enabledBox.checked;
-        storage.set({ enabled: settings.enabled });
+        save({ enabled: settings.enabled });
         render();
     });
 
     docsBox.addEventListener('change', function () {
         settings.googleDocs = docsBox.checked;
-        storage.set({ googleDocs: settings.googleDocs });
+        save({ googleDocs: settings.googleDocs });
         render();
     });
 
@@ -55,7 +86,7 @@
             hosts.add(host);
         }
         settings.disabledHosts = Array.from(hosts).sort();
-        storage.set({ disabledHosts: settings.disabledHosts });
+        save({ disabledHosts: settings.disabledHosts });
         render();
     });
 

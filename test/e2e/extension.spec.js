@@ -88,6 +88,33 @@ test('popup: turning the extension off stops the replacement', async ({ page, co
     expect(errors).toEqual([]);
 });
 
+test('popup: a setting refused by the storage.sync quota shows an error and reverts', async ({ context }) => {
+    const popup = await context.newPage();
+    const errors = [];
+    popup.on('pageerror', (error) => errors.push(error));
+    await popup.goto(`chrome-extension://${EXTENSION_ID}/popup.html`);
+    // Fill storage.sync (100 KB in total) up to a few bytes, so that the next new key is refused.
+    await popup.evaluate(async () => {
+        const sync = chrome.storage.sync;
+        for (let i = 0; i < 12; i++) {
+            await sync.set({ ['pad' + i]: 'x'.repeat(8000) });
+        }
+        const left = sync.QUOTA_BYTES - await sync.getBytesInUse(null);
+        // A string value costs its JSON length (+2 quotes) plus the key length.
+        await sync.set({ padLast: 'x'.repeat(left - 'padLast'.length - 2 - 5) });
+    });
+    await popup.reload();
+    const docs = popup.locator('#google-docs');
+    await expect(docs).not.toBeChecked();
+    await docs.click();
+    await expect(popup.locator('#error')).toBeVisible();
+    await expect(popup.locator('#error')).toContainText('Could not save');
+    await expect(docs).not.toBeChecked();
+    expect(errors).toEqual([]);
+    await popup.evaluate(() => chrome.storage.sync.clear());
+    await popup.close();
+});
+
 test('contenteditable: word in bold or in a link still gets a period', async ({ page }) => {
     const editable = page.locator('#editable');
     await editable.click();

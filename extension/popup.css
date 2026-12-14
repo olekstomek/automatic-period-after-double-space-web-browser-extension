@@ -29,3 +29,12 @@ h1 {
     margin-top: 12px;
     font-size: 12px;
 }
+
+.error {
+    margin: 8px 0;
+    color: #b00020;
+}
+
+.error[hidden] {
+    display: none;
+}
